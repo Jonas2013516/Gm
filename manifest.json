@@ -9,8 +9,8 @@
   "icons": [
     {
       "src": "image.jpg",
-      "sizes": "512x512",
-      "type": "image/jpg"
+      "sizes": "any",
+      "type": "image/jpeg"
     }
   ]
 }
