@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#121212">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Sicherer Tresor</title>
+<link rel="manifest" href="manifest.json">
+<style>
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background-color:#121212;color:#e0e0e0;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0;padding:20px;box-sizing:border-box}
+.card{background:#1e1e1e;padding:2rem;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.5);width:100%;max-width:450px;text-align:center;border:1px solid #333}
+.doc-card{max-width:700px;text-align:left}
+input[type="password"],textarea{width:100%;padding:12px;margin:12px 0;background:#2c2c2c;border:1px solid #444;color:#fff;border-radius:6px;box-sizing:border-box;font-size:16px}
+textarea{height:250px;font-family:inherit;line-height:1.5;resize:vertical}
+button{width:100%;padding:12px;background-color:#0d6efd;color:#fff;border:none;border-radius:6px;font-size:16px;cursor:pointer;margin-top:8px}
+button:hover{background-color:#0b5ed7}
+.btn-secondary{background-color:#495057}
+.btn-secondary:hover{background-color:#343a40}
+.error{color:#ff6b6b;font-size:14px;margin-top:10px;display:none}
+.hidden{display:none}
+.code-box{font-family:monospace;font-size:12px;height:100px;background:#111;color:#0f0}
+</style>
+</head>
+<body>
+
+<div id="step1" class="card">
+<h2>Sicherheitsabfrage (1/2)</h2>
+<p>Bitte erstes Passwort eingeben:</p>
+<input type="password" id="pass1" placeholder="Passwort 1" onkeypress="if(event.key==='Enter')goToStep2()">
+<button onclick="goToStep2()">Weiter</button>
+</div>
+
+<div id="step2" class="card hidden">
+<h2>Sicherheitsabfrage (2/2)</h2>
+<p>Bitte zweites Passwort eingeben:</p>
+<input type="password" id="pass2" placeholder="Passwort 2" onkeypress="if(event.key==='Enter')unlockDocument()">
+<button onclick="unlockDocument()">Entschlüsseln</button>
+<button class="btn-secondary" onclick="resetToStart()">Zurück</button>
+<p id="errorMsg" class="error">Zugriff verweigert. Mindestens ein Passwort ist falsch.</p>
+</div>
+
+<div id="documentView" class="card doc-card hidden">
+<h2>Geheimes Dokument</h2>
+<textarea id="decryptedText" readonly></textarea>
+<button onclick="copyText()">Text kopieren</button>
+<button class="btn-secondary" onclick="resetToStart()">Tresor sperren</button>
+</div>
+
+<div id="setupView" class="card doc-card hidden">
+<h2>Text verschlüsseln</h2>
+<p style="font-size:14px;color:#aaa">Gib deinen geheimen Text und beide Passwörter ein:</p>
+<textarea id="plainInput" placeholder="Dein geheimer Text..."></textarea>
+<input type="password" id="setupPass1" placeholder="Passwort 1 festlegen">
+<input type="password" id="setupPass2" placeholder="Passwort 2 festlegen">
+<button onclick="generateCipher()">Verschlüsseln</button>
+<div id="resultArea" class="hidden" style="margin-top:15px">
+<p style="font-size:13px;color:#4dabf7">Kopiere diesen Code und füge ihn bei <b>ENCRYPTED_DATA</b> ein:</p>
+<textarea id="cipherOutput" class="code-box" readonly></textarea>
+</div>
+<button class="btn-secondary" onclick="closeSetup()">Zurück zum Login</button>
+</div>
+
+<script>
+const ENCRYPTED_DATA = "HIER_DEINEN_VERSCHLUESSELTEN_CODE_EINFUEGEN";
+
+let tempPass1 = "";
+
+window.onload = function() {
+    if (window.location.hash === "#setup") {
+        document.getElementById("step1").classList.add("hidden");
+        document.getElementById("setupView").classList.remove("hidden");
+    }
+};
+
+function closeSetup() {
+    history.replaceState(null, null, ' ');
+    resetToStart();
+}
+
+function goToStep2() {
+    const p1 = document.getElementById("pass1").value;
+    if (!p1) return;
+    tempPass1 = p1;
+    document.getElementById("step1").classList.add("hidden");
+    document.getElementById("step2").classList.remove("hidden");
+    document.getElementById("pass2").focus();
+}
+
+function resetToStart() {
+    tempPass1 = "";
+    document.getElementById("pass1").value = "";
+    document.getElementById("pass2").value = "";
+    document.getElementById("decryptedText").value = "";
+    document.getElementById("errorMsg").style.display = "none";
+    document.getElementById("step2").classList.add("hidden");
+    document.getElementById("documentView").classList.add("hidden");
+    document.getElementById("setupView").classList.add("hidden");
+    document.getElementById("step1").classList.remove("hidden");
+}
+
+function copyText() {
+    const textArea = document.getElementById("decryptedText");
+    textArea.select();
+    navigator.clipboard.writeText(textArea.value);
+    alert("Text in die Zwischenablage kopiert!");
+}
+
+async function deriveKey(password, salt) {
+    const enc = new TextEncoder();
+    const keyMaterial = await window.crypto.subtle.importKey("raw", enc.encode(password), { name: "PBKDF2" }, false, ["deriveKey"]);
+    return window.crypto.subtle.deriveKey({ name: "PBKDF2", salt: salt, iterations: 250000, hash: "SHA-256" }, keyMaterial, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+
+function bufToBase64(buffer) {
+    return btoa(String.fromCharCode(...new Uint8Array(buffer)));
+}
+
+function base64ToBuf(base64) {
+    return Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+}
+
+async function generateCipher() {
+    const text = document.getElementById("plainInput").value;
+    const p1 = document.getElementById("setupPass1").value;
+    const p2 = document.getElementById("setupPass2").value;
+    if (!text || !p1 || !p2) { alert("Bitte Text und beide Passwörter ausfüllen!"); return; }
+    const salt = window.crypto.getRandomValues(new Uint8Array(16));
+    const iv = window.crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveKey(p1 + "::" + p2, salt);
+    const encrypted = await window.crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, key, new TextEncoder().encode(text));
+    document.getElementById("cipherOutput").value = `${bufToBase64(salt)}:${bufToBase64(iv)}:${bufToBase64(encrypted)}`;
+    document.getElementById("resultArea").classList.remove("hidden");
+}
+
+async function unlockDocument() {
+    const p2 = document.getElementById("pass2").value;
+    const errorMsg = document.getElementById("errorMsg");
+    if (!p2) return;
+    try {
+        const parts = ENCRYPTED_DATA.split(":");
+        if (parts.length !== 3) throw new Error();
+        const key = await deriveKey(tempPass1 + "::" + p2, base64ToBuf(parts[0]));
+        const decrypted = await window.crypto.subtle.decrypt({ name: "AES-GCM", iv: base64ToBuf(parts[1]) }, key, base64ToBuf(parts[2]));
+        document.getElementById("decryptedText").value = new TextDecoder().decode(decrypted);
+        errorMsg.style.display = "none";
+        document.getElementById("step2").classList.add("hidden");
+        document.getElementById("documentView").classList.remove("hidden");
+        tempPass1 = "";
+    } catch (e) {
+        errorMsg.style.display = "block";
+        document.getElementById("pass2").value = "";
+    }
+}
+
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js');
+}
+</script>
+</body>
+</html>
